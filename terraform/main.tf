@@ -1,24 +1,23 @@
-resource "proxmox_virtual_environment_download_file" "debian_image" {
-  node_name    = var.node_name
-  datastore_id = "local"
-  content_type = "iso"
-  file_name    = "debian-13-generic-amd64.img"
-  url          = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2"
-}
+# resource "proxmox_virtual_environment_download_file" "debian_image" {
+#   node_name    = var.node_name
+#   datastore_id = "local"
+#   content_type = "iso"
+#   file_name    = "debian-13-generic-amd64.img"
+#   url          = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2"
+# }
 
 resource "proxmox_virtual_environment_file" "user_data" {
+  for_each = var.vms 
   node_name    = var.node_name
   datastore_id = "local"
   content_type = "snippets"
 
   source_raw {
-    file_name = "debian-user-data.yaml"
+    file_name = "${each.key}-user-data.yaml"
     data      = <<-EOF
       #cloud-config
-      hostname: debian-vm
-      package_update: true
-      packages:
-        - qemu-guest-agent
+      hostname: ${each.key}
+      package_update: false
       users:
         - default
         - name: debian
@@ -27,32 +26,33 @@ resource "proxmox_virtual_environment_file" "user_data" {
           sudo: ALL=(ALL) NOPASSWD:ALL
           ssh_authorized_keys:
             - ${trimspace(file(var.ssh_public_key_path))}
-      runcmd:
-        - systemctl enable --now qemu-guest-agent
     EOF
   }
 }
 
-resource "proxmox_virtual_environment_vm" "debian" {
-  name      = "debian-vm"
+resource "proxmox_virtual_environment_vm" "vm" {
+  for_each = var.vms 
+  
+  name      = each.key
   node_name = var.node_name
 
   operating_system { type = "l26" }
 
-  agent { enabled = true }
+  agent { enabled = false }
 
   cpu {
-    cores = 2
+    cores = each.value.vcpu 
     type  = "x86-64-v2-AES"
   }
 
-  memory { dedicated = 2048 }
+  memory { dedicated = each.value.memory }
 
   disk {
     datastore_id = "local-lvm"
-    file_id      = proxmox_virtual_environment_download_file.debian_image.id
+    file_id = "local:iso/debian-13-generic-amd64.img"
+    # file_id      = proxmox_virtual_environment_download_file.debian_image.id # per scaricare l'immagine ogni volta
     interface    = "scsi0"
-    size         = 20
+    size         = 5
     discard      = "on"
     iothread     = true
   }
@@ -61,16 +61,25 @@ resource "proxmox_virtual_environment_vm" "debian" {
 
   initialization {
     datastore_id      = "local-lvm"
-    user_data_file_id = proxmox_virtual_environment_file.user_data.id
+    user_data_file_id = proxmox_virtual_environment_file.user_data[each.key].id
 
     ip_config {
-      ipv4 { address = "dhcp" }
+      ipv4 {
+        address = each.value.ip
+        gateway = "192.168.122.1"
+      }
     }
   }
 
   serial_device {}   # Debian cloud images expect a serial console
 }
 
-output "vm_ip" {
-  value = try(proxmox_virtual_environment_vm.debian.ipv4_addresses[1][0], "pending (needs guest agent)")
-}
+# output "master_ip" {
+#   value = try(proxmox_virtual_environment_vm.vm["master"].ipv4_addresses[1][0], "pending (needs guest agent)")
+# }
+# output "worker1_ip" {
+#   value = try(proxmox_virtual_environment_vm.vm["worker1"].ipv4_addresses[1][0], "pending (needs guest agent)")
+# }
+# output "worker2_ip" {
+#   value = try(proxmox_virtual_environment_vm.vm["worker2"].ipv4_addresses[1][0], "pending (needs guest agent)")
+# }
