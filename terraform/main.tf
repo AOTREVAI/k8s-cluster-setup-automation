@@ -57,7 +57,7 @@ resource "proxmox_virtual_environment_vm" "vm" {
     iothread     = true
   }
 
-  network_device { bridge = "vmbr0" }
+  network_device { bridge = var.network_interface }
 
   initialization {
     datastore_id      = "local-lvm"
@@ -66,7 +66,7 @@ resource "proxmox_virtual_environment_vm" "vm" {
     ip_config {
       ipv4 {
         address = each.value.ip
-        gateway = "192.168.122.1"
+        gateway = var.default_gateway
       }
     }
   }
